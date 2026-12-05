@@ -1,0 +1,22 @@
+# Виртуальные окружения и кэш Python
+venv/
+.venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Jupyter Notebook
+.ipynb_checkpoints/
+
+# Сырые данные и секреты (оставляем только sample_signal.csv)
+data/*
+!data/sample_signal.csv
+.env
+*.log
+
+# Системные файлы и IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
