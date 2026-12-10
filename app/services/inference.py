@@ -1,6 +1,7 @@
 import numpy as np
 import torch
 
+from app.api.v1.schemas import ScreeningPredictResponse
 from app.core.config import InferenceConfig, SignalConfig, settings
 from src.model import MicrowaveMultiHeadCNN
 from src.preprocessing import SignalSample, parse_radiometer_csv, preprocess_signal
@@ -41,9 +42,7 @@ class ScreeningEnsembleService:
 
         self.models = loaded_models
 
-    def _predict_windows(
-        self, windows_batch: np.ndarray
-    ) -> dict[str, float | bool | int | list[float]]:
+    def _predict_windows(self, windows_batch: np.ndarray) -> ScreeningPredictResponse:
         """Прогон батча (num_windows, 3, 800) через 5 моделей и Soft Voting."""
         if not self.models:
             raise RuntimeError(
@@ -61,28 +60,26 @@ class ScreeningEnsembleService:
                 ]  # Индекс 1: целевой класс (Депрессия)
                 fold_probs_list.append(probs.cpu().numpy())
 
-        # Матрица вероятностей (num_folds, num_windows) -> усреднение по фолдам
         all_fold_probs = np.stack(fold_probs_list, axis=0)
         window_mean_probs = np.mean(all_fold_probs, axis=0)
 
-        # Итоговый Soft Voting по всем скользящим окнам
         final_probability = float(np.mean(window_mean_probs))
         is_positive = final_probability >= self.inference_config.decision_threshold
 
-        return {
-            "probability": round(final_probability, 4),
-            "threshold": self.inference_config.decision_threshold,
-            "is_positive": bool(is_positive),
-            "num_windows": int(windows_batch.shape[0]),
-            "window_probabilities": [round(float(p), 4) for p in window_mean_probs],
-        }
+        return ScreeningPredictResponse(
+            probability=round(final_probability, 4),
+            threshold=self.inference_config.decision_threshold,
+            is_positive=bool(is_positive),
+            num_windows=int(windows_batch.shape[0]),
+            window_probabilities=[round(float(p), 4) for p in window_mean_probs],
+        )
 
     def predict_from_array(
         self,
         signal: np.ndarray,
         fs: float | None = None,
         stage_times: list[float] | None = None,
-    ) -> dict[str, float | bool | int | list[float]]:
+    ) -> ScreeningPredictResponse:
         """Полный пайплайн инференса от сырого массива сигнала."""
         stages_arr = (
             np.asarray(stage_times, dtype=np.float64)
@@ -101,7 +98,7 @@ class ScreeningEnsembleService:
         self,
         csv_content: str,
         stage_times: list[float] | None = None,
-    ) -> dict[str, float | bool | int | list[float]]:
+    ) -> ScreeningPredictResponse:
         """Полный пайплайн инференса напрямую из сырого CSV-файла СВЧ-радиометра."""
         stages_arr = (
             np.asarray(stage_times, dtype=np.float64)
