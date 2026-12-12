@@ -40,9 +40,7 @@ class InferenceConfig:
 
     models_dir: Path = Path("models")
     num_folds: int = 5
-    decision_threshold: float = (
-        0.33  # Порог 1/3 (срабатывание при отклонении хотя бы на 1 этапе)
-    )
+    decision_threshold: float = 0.56
     window_size_samples: int = (
         800  # Размер скользящего окна в отсчётах (200 сек * 4 Гц)
     )

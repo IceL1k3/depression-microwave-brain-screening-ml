@@ -21,7 +21,7 @@ def predict_signal(payload: SignalPredictRequest) -> ScreeningPredictResponse:
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Ошибка инференса: {exc}")
+        raise HTTPException(status_code=500, detail=f"Ошибка инференса: {exc}") from exc
 
 
 @router.post(
@@ -31,7 +31,7 @@ async def predict_csv_file(
     file: UploadFile = File(..., description="Сырой CSV-файл СВЧ-радиометра"),
     stage_times_json: str | None = Form(
         default=None,
-        description='JSON-список временных меток этапов в секундах, например: "[0, 300, 600, 900]"',
+        description="Временные метки этапов в секундах: [660, 1260, 1590, 2190] или 660,1260,1590,2190",
     ),
 ) -> ScreeningPredictResponse:
     """Скрининг напрямую из загруженного CSV-файла прибора."""
@@ -44,10 +44,16 @@ async def predict_csv_file(
 
         stage_times: list[float] | None = None
         if stage_times_json:
-            parsed = json.loads(stage_times_json)
-            if not isinstance(parsed, list):
-                raise ValueError("stage_times_json должен быть JSON-списком чисел.")
-            stage_times = [float(x) for x in parsed]
+            cleaned_str = stage_times_json.strip().strip('"').strip("'")
+            if cleaned_str.startswith("["):
+                parsed = json.loads(cleaned_str)
+                if not isinstance(parsed, list):
+                    raise ValueError("stage_times_json должен быть списком чисел.")
+                stage_times = [float(x) for x in parsed]
+            else:
+                stage_times = [
+                    float(x.strip()) for x in cleaned_str.split(",") if x.strip()
+                ]
 
         return ensemble_service.predict_from_csv(
             csv_content=csv_text,

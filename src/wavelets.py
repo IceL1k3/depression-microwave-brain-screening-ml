@@ -78,26 +78,25 @@ def decompose_into_frequency_bands(
     raw_band_signals = [
         np.sum(icwt_weighted[idx, :].real, axis=0) for idx in band_indices
     ]
-    total_recon_signal = np.sum(icwt_weighted[total_indices, :].real, axis=0)
-
-    # Калибровка по размаху (Peak-to-Peak)
-    amp_orig = float(np.ptp(original_centered))
-    amp_recon = float(np.ptp(total_recon_signal))
-    calibration_k = amp_orig / amp_recon if amp_recon > 0 else 1.0
-
-    calibrated_channels = [sig * calibration_k for sig in raw_band_signals]
+    
+        # Поканальная Z-нормализация (Mean 0, Std 1) после ICWT — идентично export_subjects_to_cnn
+    calibrated_channels = []
+    for sig in raw_band_signals:
+        mean = float(np.mean(sig))
+        std = float(np.std(sig)) + 1e-8
+        calibrated_channels.append((sig - mean) / std)
 
     return np.stack(calibrated_channels, axis=0).astype(np.float32)
+
 
 
 def extract_sliding_windows(
     multichannel_signal: np.ndarray,
     inference_config: InferenceConfig = settings.inference,
-    signal_config: SignalConfig = settings.signal,
 ) -> np.ndarray:
     """
     Нарезка многоканального сигнала (C, N) на перекрывающиеся скользящие окна
-    без повторной нормализации внутри окон (для сохранения динамики амплитуды между этапами).
+    с поканальной Z-нормализацией внутри каждого окна (идентично SlidingWindowDataset при обучении).
 
     Возвращает батч тензоров формы (num_windows, C, window_size) типа float32.
     """
@@ -115,9 +114,14 @@ def extract_sliding_windows(
             f"Длина сигнала ({total_samples}) меньше размера окна ({window_size})."
         )
 
-    windows = [
-        multichannel_signal[:, start : start + window_size]
-        for start in range(0, total_samples - window_size + 1, step_size)
-    ]
+    windows = []
+    for start in range(0, total_samples - window_size + 1, step_size):
+        window = multichannel_signal[:, start : start + window_size]
+
+        # Поканальная Z-нормализация внутри окна (как в __getitem__ при обучении)
+        mean = np.mean(window, axis=-1, keepdims=True)
+        std = np.std(window, axis=-1, keepdims=True) + 1e-8
+        norm_window = (window - mean) / std
+        windows.append(norm_window)
 
     return np.stack(windows, axis=0).astype(np.float32)
